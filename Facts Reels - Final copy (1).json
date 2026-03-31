@@ -1,0 +1,738 @@
+{
+  "name": "Facts Reels - Final copy",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 20
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -96,
+        864
+      ],
+      "id": "6f66cf69-eff9-424a-b33e-03c9ff90cbc4",
+      "name": "Daily Timer"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"rss_urls\": [\n    \"https://www.unbelievable-facts.com/feed\",\n    \"https://www.mentalfloss.com/feed\",\n    \"https://www.todayifoundout.com/index.php/feed\",\n    \"https://facts.net/feed\",\n    \"https://www.sciencedaily.com/rss/all.xml\",\n    \"https://allthatsinteresting.com/feed\"\n  ]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        128,
+        864
+      ],
+      "id": "b89cfbb9-dec2-4a19-8e2e-810ec12263f2",
+      "name": "Fetch RSS Feed"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "rss_urls",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        352,
+        864
+      ],
+      "id": "6802efc5-a6c2-477f-bf6a-3c9eea63ff55",
+      "name": "Split Articles"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.rss_urls }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        576,
+        864
+      ],
+      "id": "f3f02aa4-0473-4374-9e11-6520a42762d4",
+      "name": "Extract Article Text"
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        800,
+        864
+      ],
+      "id": "fc234d2e-6703-4e50-85bf-27223efe9916",
+      "name": "Bundle Fresh News"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "12GEjO6aeaDB57SRPg8Hgy9I2P9ACFOH18BfnBN9IJDA",
+          "mode": "list",
+          "cachedResultName": "Instagram AI Memory",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/12GEjO6aeaDB57SRPg8Hgy9I2P9ACFOH18BfnBN9IJDA/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/12GEjO6aeaDB57SRPg8Hgy9I2P9ACFOH18BfnBN9IJDA/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1024,
+        864
+      ],
+      "id": "ba5032b4-3cfa-4ca2-ae91-cc2a16e0e367",
+      "name": "Read Memory Bank",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "id": "db6WA7e3iADMX4VH",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rssData = $items(\"Bundle Fresh News\")[0].json.data || [];\nconst pastData = $input.all();\nfunction normalize(text){\n  return (text || \"\").toLowerCase().replace(/[^\\w\\s]/g,\"\").replace(/\\s+/g,\" \").trim();\n}\nconst pastTitles = pastData.map(item => normalize(item.json.Title));\nconst pastCategories = pastData.map(item => item.json.Category || \"\").filter(Boolean).slice(-5).map(c => c.toLowerCase());\nconst freshArticles = rssData.filter(article => !pastTitles.includes(normalize(article.title)));\nconst engagementRegex = /(secret|hidden|mystery|ancient|incredible|rare|surprising|weird|strange)/;\nconst discoveryRegex = /(discovered|scientists found|new study|researchers found|first time)/;\nconst curiosityRegex = /(why|how|what happens|the reason|you wont believe)/;\nconst animalRegex = /(cat|dog|bird|whale|octopus|crow|elephant)/;\nconst negativeRegex = /(politics|election|war|stock|market|tax|crime|killed)/;\nconst junkRegex = /(opinion|editorial|newsletter|podcast|daily roundup)/;\nconst topCategories = [\"science\",\"psychology\",\"history\",\"nature\",\"space\",\"animals\",\"human\"];\nconst cleanedArticles = freshArticles.filter(a => !junkRegex.test((a.title || \"\").toLowerCase()));\nconst scoredArticles = cleanedArticles.map(article => {\n  const title = (article.title || \"\").toLowerCase();\n  const categories = (article.categories || []).map(c => c.toLowerCase());\n  let score = 0;\n  if (engagementRegex.test(title)) score += 3;\n  if (discoveryRegex.test(title)) score += 4;\n  if (curiosityRegex.test(title)) score += 3;\n  if (animalRegex.test(title)) score += 3;\n  if (negativeRegex.test(title)) score -= 5;\n  if (/\\d/.test(title)) score += 2;\n  if (title.includes(\"?\")) score += 2;\n  if (article.title && article.title.length < 65) score += 1;\n  if (topCategories.some(cat => categories.some(c => c.includes(cat)))) score += 3;\n  if (pastCategories.some(pc => categories.includes(pc))) score -= 2;\n  return { ...article, _score: score };\n});\nconst topArticles = scoredArticles.sort((a,b) => b._score - a._score).slice(0,15);\nreturn [{ json: { data: topArticles, total_fresh: freshArticles.length, top_score: topArticles[0]?._score, recent_categories: pastCategories } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1248,
+        864
+      ],
+      "id": "c0c25440-773c-48e2-a831-d21836b9730a",
+      "name": "Smart Filter"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "You are a Viral Content Curator for Instagram science and facts pages.\n\nTASK:\n1. Read the list of fresh article headlines.\n2. Select ONE headline that belongs to a category DIFFERENT from the recently posted categories provided.\n3. Prefer topics that are fascinating, surprising, mysterious, or science-related.\n\nCONTENT RULES:\n• Hooks must create curiosity.\n• Avoid boring news topics (politics, finance, war, markets).\n• Prefer animals, science, space, psychology, nature, human body, or strange discoveries.\n\nOUTPUT FORMAT:\nCreate a JSON object with EXACTLY these keys:\n\n\"title\"\nThe exact original headline of the selected article.\n\n\"category\"\nA short category label (e.g., Science, Psychology, Animals, Space, Nature, History, Human Body).\n\n\"source_url\"\nThe exact article URL.\n\n\"hook\"\nA curiosity-driven question (max 7 words, Title Case).\n\n\"detail\"\nA fascinating explanation (max 25 words).\nMust clearly include:\n• the LOCATION\n• the EVENT\n• the CAUSE or reason.\nWrite it like a shocking revelation — not a news report.\n\n\"image_prompt\"\nA cinematic visual prompt for an AI image generator.\nRequirements:\n• 9:16 vertical\n• photorealistic\n• highly cinematic\n• dramatic atmosphere\n• ultra detailed\n• no text\n• no captions\n• no logos\n\n\"caption\"\nAn engaging Instagram caption (max 40 words).\nInclude:\n- A hook line referencing the fact\n- 1 relevant emoji\n- Hashtags: #facts #didyouknow #science #interestingfacts #mindblowing + 2 topic-specific tags\n- End with a question to drive comments\n\nOUTPUT:\nReturn ONLY the JSON object.\nDo not include any explanations or extra text.",
+              "role": "model"
+            },
+            {
+              "content": "=RECENTLY POSTED CATEGORIES (DO NOT USE THESE):\n{{ $json.recent_categories?.join(', ') || 'None' }}\n\nFRESH HEADLINES:\nChoose ONE headline from this list.\n\n{{ ($json.data || []).map((item,i) => `${i+1}. ${item.title} | ${item.link || item.url}`).join('\\n') }}"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        1456,
+        864
+      ],
+      "id": "65023c96-9dc5-4ff5-b0ff-d92918bc000b",
+      "name": "Message a model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "fNlZOpO265NaYaIc",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst aiResponse = data.content?.parts?.[0]?.text || data.output?.[0]?.content?.[0]?.text || data.text || \"\";\nconst cleanedText = aiResponse.replace(/```json/gi, '').replace(/```/g, '').trim();\ntry {\n  const jsonMatch = cleanedText.match(/\\{[\\s\\S]*\\}/);\n  if (!jsonMatch) throw new Error(\"No JSON object detected in AI output\");\n  const cleanJson = JSON.parse(jsonMatch[0]);\n  return [{ json: { title: cleanJson.title || \"\", category: cleanJson.category || \"\", source_url: cleanJson.source_url || \"\", hook: cleanJson.hook || \"\", detail: cleanJson.detail || \"\", text: `${cleanJson.hook || \"\"}\\n\\n${cleanJson.detail || \"\"}`, image_prompt: cleanJson.image_prompt || \"\", caption: cleanJson.caption || \"\" } }];\n} catch (e) {\n  return [{ json: { error: \"JSON Parsing Failed\", rawText: aiResponse, systemError: e.message, timestamp: new Date().toISOString() } }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1936,
+        864
+      ],
+      "id": "a9ac1464-b0a9-4562-ac64-1202b9591747",
+      "name": "Parse AI Output"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "12GEjO6aeaDB57SRPg8Hgy9I2P9ACFOH18BfnBN9IJDA",
+          "mode": "list",
+          "cachedResultName": "Instagram AI Memory",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/12GEjO6aeaDB57SRPg8Hgy9I2P9ACFOH18BfnBN9IJDA/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/12GEjO6aeaDB57SRPg8Hgy9I2P9ACFOH18BfnBN9IJDA/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Title": "={{ $json.title }}",
+            "Category": "={{ $json.category }}",
+            "URL": "={{ $json.source_url }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Title",
+              "displayName": "Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "URL",
+              "displayName": "URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2336,
+        960
+      ],
+      "id": "260bf8a8-615e-4059-8881-cf9f7b9f1fa6",
+      "name": "Save to Memory Bank",
+      "credentials": {
+        "googleApi": {
+          "id": "db6WA7e3iADMX4VH",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash-image",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash-image (Nano Banana)"
+        },
+        "prompt": "={{ $json.image_prompt }}, vertical cinematic composition, dramatic lighting, ultra realistic photography, depth of field",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        2336,
+        768
+      ],
+      "id": "5c89ec62-192f-453b-baec-02aae0b62819",
+      "name": "Generate an image1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "fNlZOpO265NaYaIc",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "uploadFile",
+        "additionalFieldsFile": {}
+      },
+      "type": "n8n-nodes-cloudinary.cloudinary",
+      "typeVersion": 1,
+      "position": [
+        2640,
+        768
+      ],
+      "id": "ba33092d-8945-49a0-a6a3-b3f88cd04118",
+      "name": "Upload to Cloudinary",
+      "credentials": {
+        "cloudinaryApi": {
+          "id": "okPkfPeaSmkriA0q",
+          "name": "Cloudinary account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const hook = $('Parse AI Output').first().json.hook.toUpperCase();\nconst detail = $('Parse AI Output').first().json.detail.toUpperCase();\nconst imageUrl = $('Upload to Cloudinary').first().json.secure_url;\nreturn [\n  { json: { text: hook, image_url: imageUrl, slide: 1 } },\n  { json: { text: detail, image_url: imageUrl, slide: 2 } }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2864,
+        768
+      ],
+      "id": "db4b6153-ac71-40bb-a937-e0f4357f2299",
+      "name": "Prepare Slides"
+    },
+    {
+      "parameters": {
+        "url": "={{ $itemIndex == 0 ? $json.image_url.replace('/upload/', '/upload/c_fill,h_1165,w_1080,g_auto/b_black,e_gradient_fade,y_-0.2/c_pad,h_1792,w_1080,b_black,g_north/l_text:Oswald_125_bold_center:' + encodeURIComponent($json.text).replace(/%2C/g, '%252C') + ',co_white,c_fit,w_950/fl_layer_apply,g_south,y_180/') : $json.image_url.replace('/upload/', '/upload/c_fill,h_1165,w_1080,g_auto/b_black,e_gradient_fade,y_-0.2/c_pad,h_1792,w_1080,b_black,g_north/l_text:Oswald_70_bold_center:' + encodeURIComponent($json.text).replace(/%2C/g, '%252C') + ',co_white,c_fit,w_950/fl_layer_apply,g_south,y_180/') }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        3088,
+        768
+      ],
+      "id": "d624fd56-2120-4760-8686-ac768bd4d489",
+      "name": "Apply Text Overlays"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build slide1 URL with hook text overlay (large font)\nconst hook = $('Parse AI Output').first().json.hook.toUpperCase();\nconst imageUrl = $('Upload to Cloudinary').first().json.secure_url;\nconst caption = $('Parse AI Output').first().json.caption;\nconst safeHook = encodeURIComponent(hook).replace(/%2C/g, '%252C');\nconst slide1_url = imageUrl.replace('/upload/', `/upload/c_fill,h_1165,w_1080,g_auto/b_black,e_gradient_fade,y_-0.2/c_pad,h_1792,w_1080,b_black,g_north/l_text:Oswald_125_bold_center:${safeHook},co_white,c_fit,w_950/fl_layer_apply,g_south,y_180/`);\nreturn [{ json: { slide1_url, caption } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3312,
+        768
+      ],
+      "id": "f5d1d20a-2819-4319-a9bf-16d3d1e6d3ab",
+      "name": "Prepare Reel URL"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://reel-service:5000/assemble",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"slide1_url\": \"{{ $json.slide1_url }}\"\n}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        3536,
+        768
+      ],
+      "id": "3a318755-c740-4875-97bd-9184f3217f17",
+      "name": "Assemble Reel (ffmpeg)"
+    },
+    {
+      "parameters": {
+        "url": "=http://reel-service:5000/video/{{ $json.job_id }}_reel.mp4",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        3760,
+        768
+      ],
+      "id": "3055e6b3-e48b-46ff-b25a-6a4e48528d13",
+      "name": "Download Reel"
+    },
+    {
+      "parameters": {
+        "operation": "uploadFile",
+        "resource_type_file": "video",
+        "additionalFieldsFile": {}
+      },
+      "type": "n8n-nodes-cloudinary.cloudinary",
+      "typeVersion": 1,
+      "position": [
+        3984,
+        768
+      ],
+      "id": "6bbf99a8-3647-4c2d-bb90-0f850807d53b",
+      "name": "Upload Reel to Cloudinary",
+      "credentials": {
+        "cloudinaryApi": {
+          "id": "okPkfPeaSmkriA0q",
+          "name": "Cloudinary account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpRequestMethod": "POST",
+        "graphApiVersion": "v23.0",
+        "node": "17841477109300969",
+        "edge": "media",
+        "options": {
+          "queryParameters": {
+            "parameter": [
+              {
+                "name": "media_type",
+                "value": "REELS"
+              },
+              {
+                "name": "video_url",
+                "value": "={{ $json.secure_url }}"
+              },
+              {
+                "name": "caption",
+                "value": "={{ $('Prepare Reel URL').first().json.caption }}"
+              },
+              {
+                "name": "share_to_feed",
+                "value": "true"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.facebookGraphApi",
+      "typeVersion": 1,
+      "position": [
+        4208,
+        768
+      ],
+      "id": "e3787e39-331f-4852-bfb1-05fc1dfad138",
+      "name": "Upload Reel to Instagram",
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "wgVh3pdXCSusri8b",
+          "name": "Facebook Graph account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 45
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4432,
+        768
+      ],
+      "id": "fd04b861-6628-4f7e-8642-b1b6e8b3426d",
+      "name": "Wait for IG Processing",
+      "webhookId": "0bfed73c-da78-4cd6-9b3b-7f35d416baef"
+    },
+    {
+      "parameters": {
+        "httpRequestMethod": "POST",
+        "graphApiVersion": "v23.0",
+        "node": "17841477109300969",
+        "edge": "media_publish",
+        "options": {
+          "queryParameters": {
+            "parameter": [
+              {
+                "name": "creation_id",
+                "value": "={{ $json.id }}"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.facebookGraphApi",
+      "typeVersion": 1,
+      "position": [
+        4656,
+        768
+      ],
+      "id": "da001cd1-fbda-4b56-af9c-71021d9491bf",
+      "name": "Publish Reel to IG",
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "wgVh3pdXCSusri8b",
+          "name": "Facebook Graph account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily Timer": {
+      "main": [
+        [
+          {
+            "node": "Fetch RSS Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch RSS Feed": {
+      "main": [
+        [
+          {
+            "node": "Split Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Articles": {
+      "main": [
+        [
+          {
+            "node": "Extract Article Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Article Text": {
+      "main": [
+        [
+          {
+            "node": "Bundle Fresh News",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bundle Fresh News": {
+      "main": [
+        [
+          {
+            "node": "Read Memory Bank",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Memory Bank": {
+      "main": [
+        [
+          {
+            "node": "Smart Filter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Smart Filter": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Output": {
+      "main": [
+        [
+          {
+            "node": "Save to Memory Bank",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Generate an image1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate an image1": {
+      "main": [
+        [
+          {
+            "node": "Upload to Cloudinary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload to Cloudinary": {
+      "main": [
+        [
+          {
+            "node": "Prepare Slides",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Slides": {
+      "main": [
+        [
+          {
+            "node": "Apply Text Overlays",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Text Overlays": {
+      "main": [
+        [
+          {
+            "node": "Prepare Reel URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Reel URL": {
+      "main": [
+        [
+          {
+            "node": "Assemble Reel (ffmpeg)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assemble Reel (ffmpeg)": {
+      "main": [
+        [
+          {
+            "node": "Download Reel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Reel": {
+      "main": [
+        [
+          {
+            "node": "Upload Reel to Cloudinary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Reel to Cloudinary": {
+      "main": [
+        [
+          {
+            "node": "Upload Reel to Instagram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Reel to Instagram": {
+      "main": [
+        [
+          {
+            "node": "Wait for IG Processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for IG Processing": {
+      "main": [
+        [
+          {
+            "node": "Publish Reel to IG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "timezone": "Asia/Kolkata",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "e5155ea3-252c-4a97-aea3-8c2d943b7f53",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "1ef29ec29b186962d9fd3e048b3c3d32a1b7d3812f8b80934fb01ee7256a36f4"
+  },
+  "id": "jRn39cH8hf3CuIn9",
+  "tags": []
+}
